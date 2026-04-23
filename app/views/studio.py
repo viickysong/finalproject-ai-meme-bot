@@ -564,6 +564,8 @@ async def generateEmojiVideo(request: Request):
     )
     duration = float(body.get("duration_sec", 12))
     duration = max(10.0, min(15.0, duration))
+    interaction_mode = bool(body.get("interaction_mode", True))
+    ai_motion_mode = bool(body.get("ai_motion_mode", True))
 
     profile = project_manager.read_json_dict(base / "user_profile.json")
     ctx = project_manager.read_json_dict(base / "context_plan.json")
@@ -686,13 +688,102 @@ Schema:
         return response.json({"error": "bad output path"}, status=500)
 
     try:
-        await asyncio.to_thread(
-            video.build_vertical_meme_video,
-            resolved_for_video,
-            out_path,
-            total_duration=duration,
-            **duration_args,
-        )
+        if interaction_mode and len(resolved_for_video) >= 2:
+            a_path = resolved_for_video[0]
+            b_path = resolved_for_video[1]
+            if ai_motion_mode:
+                scene_base = base / "video_assets" / "interaction_scene_base.png"
+                await asyncio.to_thread(
+                    video.compose_two_subject_base,
+                    a_path,
+                    b_path,
+                    scene_base,
+                )
+                motion_system = "Output valid JSON only."
+                motion_user = f"""Plan expressive motion beats for two people in one meme video scene.
+Platform: {platform}
+Context: {json.dumps(ctx)}
+Profile: {json.dumps(profile)}
+Trends: {json.dumps(trends)}
+
+Return schema:
+{{
+  "beats": [
+    {{"instruction": "short visual motion direction for both people"}}
+  ]
+}}
+
+Rules:
+- Focus on character movement (gesture, lean, react, look, timing).
+- Keep identities recognizable.
+- 6 to 8 beats max.
+"""
+                motion = await asyncio.to_thread(
+                    gemini_service.generate_json_object, motion_system, motion_user
+                )
+                beats_raw = motion.get("beats", []) if isinstance(motion, dict) else []
+                beat_instructions = [
+                    str(b.get("instruction", "")).strip()
+                    for b in beats_raw
+                    if isinstance(b, dict)
+                ]
+                beat_instructions = [b for b in beat_instructions if b][:8]
+                if not beat_instructions:
+                    beat_instructions = [
+                        "Both people subtly turn toward each other, preparing to react.",
+                        "Left person starts talking with animated hand gesture; right person listens.",
+                        "Right person reacts with surprise and leans forward; left person points.",
+                        "Both laugh briefly, then settle into a final expressive pose.",
+                    ]
+
+                frames_dir = base / "video_assets" / "interaction_frames"
+                frames_dir.mkdir(parents=True, exist_ok=True)
+                for old in frames_dir.glob("frame_*.png"):
+                    old.unlink(missing_ok=True)
+
+                current_bytes = scene_base.read_bytes()
+                frame_paths: list[Path] = []
+                for i, beat in enumerate(beat_instructions):
+                    edited = await asyncio.to_thread(
+                        gemini_service.stylize_anchor_bytes,
+                        current_bytes,
+                        "image/png",
+                        (
+                            "Keep both real people recognizable and in the same scene. "
+                            "Create clear character motion for this beat: "
+                            f"{beat}"
+                        ),
+                    )
+                    frame_path = frames_dir / f"frame_{i:03d}.png"
+                    frame_path.write_bytes(edited)
+                    frame_paths.append(frame_path)
+                    current_bytes = edited
+
+                await asyncio.to_thread(
+                    video.build_video_from_frames,
+                    frame_paths,
+                    out_path,
+                    total_duration=duration,
+                )
+                render_mode = "interaction_ai_motion"
+            else:
+                await asyncio.to_thread(
+                    video.build_interaction_meme_video,
+                    a_path,
+                    b_path,
+                    out_path,
+                    total_duration=duration,
+                )
+                render_mode = "interaction_two_subject"
+        else:
+            await asyncio.to_thread(
+                video.build_vertical_meme_video,
+                resolved_for_video,
+                out_path,
+                total_duration=duration,
+                **duration_args,
+            )
+            render_mode = "slideshow_zoom"
         shutil.copy2(out_path, base / "final_video.mp4")
     except Exception as e:
         logger.exception("video")
@@ -712,6 +803,7 @@ Schema:
         "download_path": f"/studio/files/{project_id}/{out_rel}",
         "download_path_root": f"/studio/files/{project_id}/final_video.mp4",
         "tool": "generateEmojiVideo",
+        "render_mode": render_mode,
     }
     if trend_step is not None:
         payload["extractTrendContext"] = trend_step

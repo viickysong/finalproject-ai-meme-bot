@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 # trigger RuntimeError: "Cannot send a request, as the client has been closed."
 _genai_client: genai.Client | None = None
 _RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
-_RETRY_BACKOFF_SECONDS = [1.0, 2.0, 4.0]
+_RETRY_BACKOFF_SECONDS = [1.0, 2.0, 4.0, 8.0]
 
 
 def _client() -> genai.Client:
@@ -33,28 +33,54 @@ def _client() -> genai.Client:
     return _genai_client
 
 
+def _dedupe_models(models: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for model in models:
+        if model and model not in seen:
+            seen.add(model)
+            out.append(model)
+    return out
+
+
+def _status_code(exc: errors.APIError) -> int | None:
+    return cast(int | None, getattr(exc, "code", None) or getattr(exc, "status_code", None))
+
+
 def _generate_content_with_retries(
-    *, model: str, contents: Any, config: types.GenerateContentConfig
+    *, models: list[str], contents: Any, config: types.GenerateContentConfig
 ) -> types.GenerateContentResponse:
-    for attempt, delay in enumerate([0.0, *_RETRY_BACKOFF_SECONDS], start=1):
-        if delay > 0:
-            time.sleep(delay)
-        try:
-            return _client().models.generate_content(
-                model=model,
-                contents=contents,
-                config=config,
-            )
-        except errors.APIError as exc:
-            status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-            if status_code not in _RETRYABLE_STATUS_CODES or attempt > len(_RETRY_BACKOFF_SECONDS):
-                raise
-            logger.warning(
-                "Gemini transient error (status=%s). Retrying attempt %s/%s.",
-                status_code,
-                attempt,
-                len(_RETRY_BACKOFF_SECONDS) + 1,
-            )
+    all_models = _dedupe_models(models)
+    if not all_models:
+        raise RuntimeError("No Gemini models configured")
+
+    last_exc: errors.APIError | None = None
+    for model in all_models:
+        for attempt, delay in enumerate([0.0, *_RETRY_BACKOFF_SECONDS], start=1):
+            if delay > 0:
+                time.sleep(delay)
+            try:
+                return _client().models.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=config,
+                )
+            except errors.APIError as exc:
+                status_code = _status_code(exc)
+                if status_code not in _RETRYABLE_STATUS_CODES:
+                    raise
+                last_exc = exc
+                logger.warning(
+                    "Gemini transient error (model=%s status=%s attempt=%s/%s).",
+                    model,
+                    status_code,
+                    attempt,
+                    len(_RETRY_BACKOFF_SECONDS) + 1,
+                )
+        logger.warning("Gemini model %s exhausted retries, trying next fallback.", model)
+
+    if last_exc is not None:
+        raise last_exc
     raise RuntimeError("Unexpected retry loop exit while calling Gemini")
 
 
@@ -77,7 +103,7 @@ def generate_text(
             temperature=temperature,
         )
     resp = _generate_content_with_retries(
-        model=settings.GEMINI_TEXT_MODEL,
+        models=[settings.GEMINI_TEXT_MODEL, *settings.GEMINI_TEXT_FALLBACK_MODELS],
         contents=user,
         config=cfg,
     )
@@ -102,7 +128,7 @@ def chat_turn(
         temperature=temperature,
     )
     resp = _generate_content_with_retries(
-        model=settings.GEMINI_TEXT_MODEL,
+        models=[settings.GEMINI_TEXT_MODEL, *settings.GEMINI_TEXT_FALLBACK_MODELS],
         contents=cast(Any, parts),
         config=cfg,
     )
@@ -116,7 +142,7 @@ def generate_json_text(system: str, user: str) -> str:
         response_mime_type="application/json",
     )
     resp = _generate_content_with_retries(
-        model=settings.GEMINI_TEXT_MODEL,
+        models=[settings.GEMINI_TEXT_MODEL, *settings.GEMINI_TEXT_FALLBACK_MODELS],
         contents=user,
         config=cfg,
     )
@@ -282,7 +308,7 @@ def generate_image_bytes(prompt: str) -> bytes:
         temperature=0.9,
     )
     resp = _generate_content_with_retries(
-        model=settings.GEMINI_IMAGE_MODEL,
+        models=[settings.GEMINI_IMAGE_MODEL, *settings.GEMINI_IMAGE_FALLBACK_MODELS],
         contents=prompt,
         config=cfg,
     )
@@ -297,7 +323,7 @@ def stylize_anchor_bytes(image_bytes: bytes, mime: str, instruction: str) -> byt
         temperature=0.6,
     )
     resp = _generate_content_with_retries(
-        model=settings.GEMINI_IMAGE_MODEL,
+        models=[settings.GEMINI_IMAGE_MODEL, *settings.GEMINI_IMAGE_FALLBACK_MODELS],
         contents=cast(
             Any,
             [

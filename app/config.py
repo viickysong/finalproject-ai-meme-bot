@@ -70,6 +70,10 @@ def init(app: Sanic):
     app.static("/public", settings.ROOT / "public", name="public_static")
 
     app.config.MOTD = False
+    # AI video generation can take longer than Sanic's default response timeout.
+    # Raise limits so long-running render endpoints can finish and return URLs.
+    app.config.REQUEST_TIMEOUT = 300
+    app.config.RESPONSE_TIMEOUT = 300
     app.ext._display = lambda: None  # type: ignore
 
     app.ext.openapi.add_security_scheme("ApiKeyAuth", type="apiKey", name="X-API-KEY")

@@ -6,6 +6,10 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).parent.parent.resolve()
 load_dotenv(ROOT / ".env")
 
+
+def _parse_csv_models(value: str) -> list[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
+
 # AI Studio (Gemini + local project outputs)
 PROJECTS_DIRECTORY = ROOT / "projects"
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
@@ -13,6 +17,12 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
 GEMINI_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
 GEMINI_IMAGE_MODEL = os.getenv(
     "GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image"
+)
+GEMINI_TEXT_FALLBACK_MODELS = _parse_csv_models(
+    os.getenv("GEMINI_TEXT_FALLBACK_MODELS", "gemini-2.5-flash-lite")
+)
+GEMINI_IMAGE_FALLBACK_MODELS = _parse_csv_models(
+    os.getenv("GEMINI_IMAGE_FALLBACK_MODELS", "")
 )
 
 PLACEHOLDER = "string"  # Swagger UI placeholder value
