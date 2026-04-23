@@ -309,9 +309,16 @@ Produce 4 to 6 memes. Schema:
         },
     )
 
+    # Keep only current-run cartoon outputs to avoid re-showing stale images.
+    for old in (base / "cartoon_outputs").glob("base_*.png"):
+        old.unlink(missing_ok=True)
+    for old in (base / "cartoon_outputs").glob("meme_*.png"):
+        old.unlink(missing_ok=True)
+
+    run_tag = secrets.token_hex(4)
     memes_out: list[dict] = []
     for i, m in enumerate(plan.get("memes", [])[:8]):
-        base_rel = f"cartoon_outputs/base_{i:02d}.png"
+        base_rel = f"cartoon_outputs/base_{run_tag}_{i:02d}.png"
         dest = project_manager.safe_public_path(base, *base_rel.split("/"))
         if dest is None:
             continue
@@ -328,7 +335,7 @@ Produce 4 to 6 memes. Schema:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(raw)
 
-        meme_rel = f"cartoon_outputs/meme_{i:02d}.png"
+        meme_rel = f"cartoon_outputs/meme_{run_tag}_{i:02d}.png"
         try:
             await memegen_bridge.save_meme_from_url(
                 request,
@@ -478,9 +485,14 @@ Create 4 to 6 variations. Schema:
         },
     )
 
+    # Keep anchor source uploads, but clear prior generated meme outputs.
+    for old in (base / "anchor_outputs").glob("meme_*.png"):
+        old.unlink(missing_ok=True)
+
+    run_tag = secrets.token_hex(4)
     memes_out: list[dict] = []
     for i, m in enumerate(plan.get("memes", [])[:8]):
-        meme_rel = f"anchor_outputs/meme_{i:02d}.png"
+        meme_rel = f"anchor_outputs/meme_{run_tag}_{i:02d}.png"
         try:
             await memegen_bridge.save_meme_from_url(
                 request,
@@ -606,6 +618,7 @@ Schema:
         {"selected_tab": "meme_to_video", "target_platform": platform},
     )
 
+    asset_map: dict[str, Path] = {}
     resolved: list[Path] = []
     for a in assets:
         p = project_manager.safe_public_path(base, *a.split("/"))
@@ -614,18 +627,56 @@ Schema:
                 png = base / "video_assets" / f"{p.stem}_frame.png"
                 try:
                     await asyncio.to_thread(video.gif_first_frame_to_png, p, png)
+                    asset_map[a] = png
                     resolved.append(png)
                 except Exception as ex:
                     logger.warning("gif frame: %s", ex)
             else:
+                asset_map[a] = p
                 resolved.append(p)
 
     if not resolved:
         return response.json({"error": "No valid asset files."}, status=400)
 
+    storyboard_segments: list[dict] = []
+    if isinstance(raw_sb, list):
+        storyboard_segments = [s for s in raw_sb if isinstance(s, dict)]
+    elif isinstance(raw_sb, dict):
+        maybe = raw_sb.get("segments")
+        if isinstance(maybe, list):
+            storyboard_segments = [s for s in maybe if isinstance(s, dict)]
+
+    storyboard_paths: list[Path] = []
+    storyboard_durations: list[float] = []
+    for seg in storyboard_segments:
+        asset_rel = str(seg.get("asset", "") or "").strip()
+        p = asset_map.get(asset_rel)
+        if not p:
+            continue
+        try:
+            sec = float(seg.get("seconds", 0) or 0)
+        except (TypeError, ValueError):
+            sec = 0.0
+        if sec <= 0:
+            continue
+        storyboard_paths.append(p)
+        storyboard_durations.append(sec)
+
+    if storyboard_paths and storyboard_durations:
+        resolved_for_video = storyboard_paths
+        duration_args = {"segment_durations": storyboard_durations}
+    else:
+        resolved_for_video = resolved
+        duration_args = {}
+
     if not video.ffmpeg_available():
         return response.json(
-            {"error": "ffmpeg not installed — install with: brew install ffmpeg"},
+            {
+                "error": (
+                    "ffmpeg not available. Install system ffmpeg or run "
+                    "`.venv/bin/python -m pip install imageio-ffmpeg`."
+                )
+            },
             status=500,
         )
 
@@ -637,9 +688,10 @@ Schema:
     try:
         await asyncio.to_thread(
             video.build_vertical_meme_video,
-            resolved,
+            resolved_for_video,
             out_path,
             total_duration=duration,
+            **duration_args,
         )
         shutil.copy2(out_path, base / "final_video.mp4")
     except Exception as e:

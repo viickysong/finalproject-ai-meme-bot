@@ -295,7 +295,10 @@ class Template:
             logger.error(e)
             return cls.objects.get("_error")
 
-        if utils.urls.self(parsed):
+        # Only treat same-host URLs as internal template routes when they point
+        # to /images/... endpoints. Studio file URLs (/studio/files/...) should
+        # be downloaded as normal remote backgrounds.
+        if utils.urls.self(parsed) and parsed.path.segments[:1] == ["images"]:
             logger.info(f"Handling template URL: {url}")
             if len(parsed.path.segments) > 1:
                 id = Path(parsed.path.segments[1]).stem

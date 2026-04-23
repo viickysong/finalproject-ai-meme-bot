@@ -212,6 +212,11 @@ body {
   font-weight: 600;
 }
 
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .btn.sm {
   padding: 0.35rem 0.65rem;
   font-size: 0.78rem;
@@ -282,6 +287,36 @@ body {
   font-size: 0.88rem;
   color: var(--muted);
   margin: 0 0 0.85rem;
+}
+
+.nudge {
+  font-size: 0.8rem;
+  color: var(--text);
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  padding: 0.45rem 0.55rem;
+  margin: 0 0 0.7rem;
+}
+
+.steps {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  margin: 0 0 0.65rem;
+}
+
+.step {
+  font-size: 0.74rem;
+  color: var(--text);
+  background: #ecfeff;
+  border: 1px solid #a5f3fc;
+  border-radius: 999px;
+  padding: 0.22rem 0.52rem;
+}
+
+.step b {
+  color: #0f766e;
 }
 
 .platform-row {
@@ -392,6 +427,12 @@ body {
   color: var(--text);
   font: inherit;
   margin-bottom: 0.5rem;
+}
+
+.req-hint {
+  margin: 0.45rem 0 0;
+  font-size: 0.76rem;
+  color: var(--muted);
 }
 
 .gallery {
@@ -556,4 +597,67 @@ body {
   height: 2.5rem;
   border-radius: 999px;
   cursor: pointer;
+}
+
+.modal[hidden] {
+  display: none !important;
+}
+
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.52);
+  display: grid;
+  place-items: center;
+  z-index: 110;
+  padding: 1rem;
+}
+
+.modal-card {
+  width: min(560px, 95vw);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 1rem;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.2);
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.modal-head h3 {
+  margin: 0;
+}
+
+.modal-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.83rem;
+  margin-bottom: 0.45rem;
+}
+
+.modal-card input[type="text"] {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.45rem 0.55rem;
+  color: var(--text);
+  font: inherit;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.4rem;
+}
+
+.quick-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
 }

@@ -30,16 +30,9 @@
         </div>
         <a class="doc-link" href="/public/prompt_chat.txt" target="_blank" rel="noopener">Agent & tool spec →</a>
         <section class="rail-card">
-          <h3>Shared profile</h3>
-          <label>Audience / group <input id="audience" type="text" placeholder="Friends, team, fandom…" /></label>
-          <label>Vibe <input id="vibe" type="text" /></label>
-          <label>Humor style <input id="humor" type="text" /></label>
-          <button type="button" class="btn" id="btnSaveProfile">Save profile (buildUserProfile)</button>
-        </section>
-        <section class="rail-card">
-          <h3>Trends (manual)</h3>
-          <label class="chk"><input type="checkbox" id="useTrends" /> Web search (extractTrendContext)</label>
-          <button type="button" class="btn" id="btnTrends">Refresh trend_context.json</button>
+          <h3>Account</h3>
+          <p class="rail-hint" id="accountSummary">Not signed in.</p>
+          <button type="button" class="btn" id="btnAccount">Sign in / edit profile</button>
         </section>
         <section class="rail-card">
           <h3>Copywriting translation</h3>
@@ -50,6 +43,10 @@
           <label>Vibe <input id="txVibe" type="text" placeholder="Uses shared vibe if empty" /></label>
           <button type="button" class="btn" id="btnTranslate">Translate</button>
           <label>Result <textarea id="txOut" rows="2" readonly placeholder="Translation appears here"></textarea></label>
+          <div class="quick-actions">
+            <button type="button" class="btn sm" id="txUseTab1">Use translation in Tab 1</button>
+            <button type="button" class="btn sm" id="txUseTab2">Use translation in Tab 2</button>
+          </div>
         </section>
       </aside>
 
@@ -74,6 +71,14 @@
           <p class="lead">
             Cartoon / illustrated pack from your idea. The Gemini agent asks about meme type, <strong>where it will be used</strong>, tone, audience, and trends before you generate.
           </p>
+          <div class="nudge">
+            <strong>Quick start:</strong> 1) Set platform, 2) (optional) chat with agent, 3) write idea brief, 4) click Generate cartoon pack.
+          </div>
+          <div class="steps">
+            <span class="step"><b>Step 1</b> Set platform</span>
+            <span class="step"><b>Step 2</b> Write idea brief</span>
+            <span class="step"><b>Step 3</b> Generate</span>
+          </div>
           <div class="platform-row">
             <label>Platform / use <input id="platform1" type="text" placeholder="TikTok, Instagram, group chat…" /></label>
             <button type="button" class="btn sm" id="confirm1">Confirm → planSocialContext</button>
@@ -86,7 +91,8 @@
           </div>
           <div class="genblock">
             <label>Idea / brief <textarea id="idea1" rows="2" placeholder="What should the pack be about?"></textarea></label>
-            <button type="button" class="btn primary" id="gen1">Generate cartoon pack</button>
+            <button type="button" class="btn primary" id="gen1" disabled>Generate cartoon pack</button>
+            <p class="req-hint" id="req1">Required: add an idea / brief.</p>
           </div>
           <div class="gallery" id="gallery1"></div>
         </section>
@@ -100,6 +106,14 @@
           <p class="lead">
             Your upload stays the visual anchor. Memegen adds captions; optional stylize keeps the same subject.
           </p>
+          <div class="nudge">
+            <strong>Quick start:</strong> 1) Upload one photo anchor, 2) add caption guidance, 3) click Generate anchor pack.
+          </div>
+          <div class="steps">
+            <span class="step"><b>Step 1</b> Upload anchor photo</span>
+            <span class="step"><b>Step 2</b> (Optional) Add guidance</span>
+            <span class="step"><b>Step 3</b> Generate</span>
+          </div>
           <div class="platform-row">
             <label>Platform / use <input id="platform2" type="text" placeholder="WeChat, Discord…" /></label>
             <button type="button" class="btn sm" id="confirm2">Confirm → planSocialContext</button>
@@ -117,7 +131,8 @@
             <button type="button" class="btn primary" id="send2">Send</button>
           </div>
           <div class="genblock">
-            <button type="button" class="btn primary" id="gen2">Generate anchor pack</button>
+            <button type="button" class="btn primary" id="gen2" disabled>Generate anchor pack</button>
+            <p class="req-hint" id="req2">Required: upload an anchor image first.</p>
           </div>
           <div class="gallery" id="gallery2"></div>
         </section>
@@ -131,6 +146,14 @@
           <p class="lead">
             Vertical ~10–15s, low motion. Use outputs from other tabs or upload images / GIFs.
           </p>
+          <div class="nudge">
+            <strong>Quick start:</strong> 1) Load project images (or upload your own), 2) select 3-8 assets, 3) click Generate video.
+          </div>
+          <div class="steps">
+            <span class="step"><b>Step 1</b> Load/upload assets</span>
+            <span class="step"><b>Step 2</b> Select at least one asset</span>
+            <span class="step"><b>Step 3</b> Generate video</span>
+          </div>
           <div class="platform-row">
             <label>Platform / use <input id="platform3" type="text" placeholder="YouTube Shorts, TikTok…" /></label>
             <button type="button" class="btn sm" id="confirm3">Confirm → planSocialContext</button>
@@ -141,7 +164,7 @@
             <button type="button" class="btn sm" id="btnRefreshAssets">Load project images</button>
           </div>
           <div class="asset-pick">
-            <p class="muted">Selected paths (click chips to toggle, or edit list):</p>
+            <p class="muted">Selected paths (click chips to toggle, or edit list). If empty, video generation cannot start:</p>
             <div id="assetChips" class="chips"></div>
             <textarea id="assets3" rows="4" placeholder="Paths appear here — e.g. cartoon_outputs/meme_00.png"></textarea>
             <div class="upload-row">
@@ -155,7 +178,8 @@
             <button type="button" class="btn primary" id="send3">Send</button>
           </div>
           <div class="genblock">
-            <button type="button" class="btn primary" id="gen3">Generate video</button>
+            <button type="button" class="btn primary" id="gen3" disabled>Generate video</button>
+            <p class="req-hint" id="req3">Required: select at least one asset path.</p>
           </div>
           <div class="video-out" id="videoOut"></div>
         </section>
@@ -165,6 +189,23 @@
     <div id="lightbox" class="lightbox" hidden>
       <button type="button" class="lb-close" id="lbClose" aria-label="Close">×</button>
       <img id="lbImg" alt="" />
+    </div>
+
+    <div id="accountModal" class="modal" hidden>
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3>Account profile</h3>
+          <button type="button" class="btn sm" id="accountClose">Close</button>
+        </div>
+        <p class="muted">Saved locally in this browser and applied to new generations.</p>
+        <label>Account name <input id="accountId" type="text" placeholder="e.g. wenhan" /></label>
+        <label>Audience / group <input id="accountAudience" type="text" placeholder="Friends, team, fandom…" /></label>
+        <label>Vibe <input id="accountVibe" type="text" placeholder="Chaotic, wholesome, sarcastic…" /></label>
+        <label>Humor style <input id="accountHumor" type="text" placeholder="Dry, absurd, playful…" /></label>
+        <div class="modal-actions">
+          <button type="button" class="btn primary" id="accountSave">Save profile</button>
+        </div>
+      </div>
     </div>
 
     <script src="/studio/static/app.js"></script>

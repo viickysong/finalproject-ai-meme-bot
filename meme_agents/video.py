@@ -10,15 +10,30 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 
+def _ffmpeg_executable() -> str | None:
+    path = shutil.which("ffmpeg")
+    if path:
+        return path
+    try:
+        import imageio_ffmpeg  # type: ignore
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
 def ffmpeg_available() -> bool:
-    return shutil.which("ffmpeg") is not None
+    return _ffmpeg_executable() is not None
 
 
 def gif_first_frame_to_png(src: Path, dest: Path) -> None:
+    ffmpeg = _ffmpeg_executable()
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found in PATH and imageio-ffmpeg is unavailable")
     dest.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [
-            "ffmpeg",
+            ffmpeg,
             "-y",
             "-i",
             str(src),
@@ -36,27 +51,34 @@ def build_vertical_meme_video(
     out_path: Path,
     *,
     total_duration: float = 12.0,
+    segment_durations: list[float] | None = None,
     size: tuple[int, int] = (1080, 1920),
 ) -> None:
     """Low-motion vertical video: one subtle zoom segment per image."""
     if not image_paths:
         raise ValueError("No frames")
-    if not ffmpeg_available():
-        raise RuntimeError("ffmpeg not found in PATH")
+    ffmpeg = _ffmpeg_executable()
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found in PATH and imageio-ffmpeg is unavailable")
 
     w, h = size
-    n = len(image_paths)
-    seg_dur = total_duration / n
     fps = 24
-    frames = max(2, int(round(seg_dur * fps)))
+    n = len(image_paths)
+    if segment_durations and len(segment_durations) == n:
+        # Keep storyboard timing but enforce sane minimum per segment.
+        durations = [max(0.25, float(d)) for d in segment_durations]
+    else:
+        seg_dur = total_duration / n
+        durations = [seg_dur] * n
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     seg_files: list[Path] = []
     work = out_path.parent
 
-    for i, img in enumerate(image_paths):
+    for i, (img, seg_dur) in enumerate(zip(image_paths, durations)):
         segf = work / f"_seg_{i:02d}.mp4"
         zoom = "min(zoom+0.0010,1.06)"
+        frames = max(2, int(round(seg_dur * fps)))
         vf = (
             f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,"
@@ -64,7 +86,7 @@ def build_vertical_meme_video(
             f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={w}x{h}:fps={fps}"
         )
         cmd = [
-            "ffmpeg",
+            ffmpeg,
             "-y",
             "-loop",
             "1",
@@ -91,7 +113,7 @@ def build_vertical_meme_video(
     concat_list.write_text("\n".join(lines), encoding="utf-8")
     proc = subprocess.run(
         [
-            "ffmpeg",
+            ffmpeg,
             "-y",
             "-f",
             "concat",

@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from json import JSONDecoder
 from typing import Any, cast
 
 from google import genai
+from google.genai import errors
 from google.genai import types
 
 from app import settings
@@ -18,6 +20,8 @@ logger = logging.getLogger(__name__)
 # One shared client for the process. Creating a new genai.Client() per request can
 # trigger RuntimeError: "Cannot send a request, as the client has been closed."
 _genai_client: genai.Client | None = None
+_RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+_RETRY_BACKOFF_SECONDS = [1.0, 2.0, 4.0]
 
 
 def _client() -> genai.Client:
@@ -27,6 +31,31 @@ def _client() -> genai.Client:
     if _genai_client is None:
         _genai_client = genai.Client(api_key=settings.GEMINI_API_KEY)
     return _genai_client
+
+
+def _generate_content_with_retries(
+    *, model: str, contents: Any, config: types.GenerateContentConfig
+) -> types.GenerateContentResponse:
+    for attempt, delay in enumerate([0.0, *_RETRY_BACKOFF_SECONDS], start=1):
+        if delay > 0:
+            time.sleep(delay)
+        try:
+            return _client().models.generate_content(
+                model=model,
+                contents=contents,
+                config=config,
+            )
+        except errors.APIError as exc:
+            status_code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+            if status_code not in _RETRYABLE_STATUS_CODES or attempt > len(_RETRY_BACKOFF_SECONDS):
+                raise
+            logger.warning(
+                "Gemini transient error (status=%s). Retrying attempt %s/%s.",
+                status_code,
+                attempt,
+                len(_RETRY_BACKOFF_SECONDS) + 1,
+            )
+    raise RuntimeError("Unexpected retry loop exit while calling Gemini")
 
 
 def generate_text(
@@ -47,7 +76,7 @@ def generate_text(
             system_instruction=system,
             temperature=temperature,
         )
-    resp = _client().models.generate_content(
+    resp = _generate_content_with_retries(
         model=settings.GEMINI_TEXT_MODEL,
         contents=user,
         config=cfg,
@@ -72,7 +101,7 @@ def chat_turn(
         system_instruction=system,
         temperature=temperature,
     )
-    resp = _client().models.generate_content(
+    resp = _generate_content_with_retries(
         model=settings.GEMINI_TEXT_MODEL,
         contents=cast(Any, parts),
         config=cfg,
@@ -86,7 +115,7 @@ def generate_json_text(system: str, user: str) -> str:
         temperature=0.4,
         response_mime_type="application/json",
     )
-    resp = _client().models.generate_content(
+    resp = _generate_content_with_retries(
         model=settings.GEMINI_TEXT_MODEL,
         contents=user,
         config=cfg,
@@ -252,7 +281,7 @@ def generate_image_bytes(prompt: str) -> bytes:
         response_modalities=["IMAGE", "TEXT"],
         temperature=0.9,
     )
-    resp = _client().models.generate_content(
+    resp = _generate_content_with_retries(
         model=settings.GEMINI_IMAGE_MODEL,
         contents=prompt,
         config=cfg,
@@ -267,7 +296,7 @@ def stylize_anchor_bytes(image_bytes: bytes, mime: str, instruction: str) -> byt
         response_modalities=["IMAGE", "TEXT"],
         temperature=0.6,
     )
-    resp = _client().models.generate_content(
+    resp = _generate_content_with_retries(
         model=settings.GEMINI_IMAGE_MODEL,
         contents=cast(
             Any,

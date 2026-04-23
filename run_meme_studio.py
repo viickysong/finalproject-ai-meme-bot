@@ -31,7 +31,7 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=port,
         debug=settings.DEBUG,
-        auto_reload=True,
+        auto_reload=settings.DEBUG,
         access_log=False,
         motd=False,
         fast=not settings.DEBUG,

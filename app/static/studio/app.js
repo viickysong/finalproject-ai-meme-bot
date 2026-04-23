@@ -1,7 +1,15 @@
 const API = "/studio/api";
+const ACCOUNT_KEY = "studio_account_profile_v1";
 
 let projectId = sessionStorage.getItem("studio_project_id") || "";
 const messages = { 1: [], 2: [], 3: [] };
+let accountProfile = {
+  account_id: "",
+  audience: "",
+  vibe: "",
+  humor_style: "",
+};
+let anchorUploaded = false;
 
 function el(id) {
   return document.getElementById(id);
@@ -17,6 +25,72 @@ function setSessionLabel() {
   el("sessionLabel").textContent = projectId || "—";
 }
 
+function loadAccountProfile() {
+  try {
+    const raw = localStorage.getItem(ACCOUNT_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      accountProfile = {
+        account_id: String(parsed.account_id || ""),
+        audience: String(parsed.audience || ""),
+        vibe: String(parsed.vibe || ""),
+        humor_style: String(parsed.humor_style || ""),
+      };
+    }
+  } catch (_e) {
+    // ignore malformed local storage
+  }
+}
+
+function saveAccountProfile() {
+  localStorage.setItem(ACCOUNT_KEY, JSON.stringify(accountProfile));
+}
+
+function renderAccountSummary() {
+  const s = el("accountSummary");
+  if (!accountProfile.account_id) {
+    s.textContent = "Not signed in.";
+    return;
+  }
+  s.textContent = `Signed in as ${accountProfile.account_id}`;
+}
+
+function openAccountModal() {
+  el("accountId").value = accountProfile.account_id;
+  el("accountAudience").value = accountProfile.audience;
+  el("accountVibe").value = accountProfile.vibe;
+  el("accountHumor").value = accountProfile.humor_style;
+  el("accountModal").hidden = false;
+}
+
+function closeAccountModal() {
+  el("accountModal").hidden = true;
+}
+
+function refreshGenerateState() {
+  const ideaOk = Boolean(el("idea1").value.trim());
+  el("gen1").disabled = !ideaOk;
+  el("req1").textContent = ideaOk
+    ? "Ready to generate."
+    : "Required: add an idea / brief.";
+
+  const anchorOk = anchorUploaded;
+  el("gen2").disabled = !anchorOk;
+  el("req2").textContent = anchorOk
+    ? "Ready to generate."
+    : "Required: upload an anchor image first.";
+
+  const assetsOk = el("assets3")
+    .value.split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean).length > 0;
+  el("gen3").disabled = !assetsOk;
+  el("req3").textContent = assetsOk
+    ? "Ready to generate."
+    : "Required: select at least one asset path.";
+}
+
 async function initSession() {
   setStatus("Creating project…");
   const r = await fetch(`${API}/session`, { method: "POST" });
@@ -26,17 +100,22 @@ async function initSession() {
   messages[1] = [];
   messages[2] = [];
   messages[3] = [];
+  anchorUploaded = false;
   [1, 2, 3].forEach((t) => renderChat(t));
   setSessionLabel();
+  if (accountProfile.account_id) {
+    await saveProfile();
+  }
   setStatus("Session ready.", "ok");
 }
 
 async function saveProfile() {
   if (!projectId) return setStatus("Start a project first.", "err");
   const body = {
-    audience: el("audience").value,
-    vibe: el("vibe").value,
-    humor_style: el("humor").value,
+    audience: accountProfile.audience,
+    vibe: accountProfile.vibe,
+    humor_style: accountProfile.humor_style,
+    account_id: accountProfile.account_id,
   };
   await fetch(`${API}/session/${projectId}/profile`, {
     method: "PATCH",
@@ -56,8 +135,8 @@ async function confirmPlatform(tab) {
     body: JSON.stringify({
       target_platform: platform,
       selected_tab: tab === "1" ? "idea_to_meme" : tab === "2" ? "photo_to_meme" : "meme_to_video",
-      audience: el("audience").value,
-      humor_style: el("humor").value,
+      audience: accountProfile.audience,
+      humor_style: accountProfile.humor_style,
     }),
   });
   setStatus(`planSocialContext: platform “${platform}” (tab ${tab}).`, "ok");
@@ -67,17 +146,18 @@ async function runTrends() {
   if (!projectId) return setStatus("Start a project first.", "err");
   setStatus("extractTrendContext (manual)…");
   const platform = el("platform1").value.trim() || "general";
+  const useTrendsEl = el("useTrends");
   const r = await fetch(`${API}/trends`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       project_id: projectId,
-      use_trends: el("useTrends").checked,
+      use_trends: Boolean(useTrendsEl && useTrendsEl.checked),
       platform,
-      audience: el("audience").value,
+      audience: accountProfile.audience,
       meme_type: "meme / short-form social",
-      social_context: el("audience").value,
-      search_terms: [platform, el("humor").value, el("vibe").value].filter(Boolean),
+      social_context: accountProfile.audience,
+      search_terms: [platform, accountProfile.humor_style, accountProfile.vibe].filter(Boolean),
     }),
   });
   const j = await r.json();
@@ -143,6 +223,7 @@ function switchTab(n) {
   if (n === "3" && projectId) {
     refreshOutputs();
   }
+  refreshGenerateState();
 }
 
 function closeLightbox() {
@@ -183,6 +264,7 @@ function appendPathLine(path) {
     ta.value += (ta.value && !ta.value.endsWith("\n") ? "\n" : "") + path + "\n";
   }
   refreshChipState();
+  refreshGenerateState();
 }
 
 function refreshChipState() {
@@ -195,6 +277,7 @@ function refreshChipState() {
   document.querySelectorAll(".chip").forEach((c) => {
     c.classList.toggle("on", selected.has(c.dataset.path));
   });
+  refreshGenerateState();
 }
 
 async function refreshOutputs() {
@@ -238,8 +321,26 @@ async function refreshOutputs() {
 }
 
 el("btnNewSession").addEventListener("click", () => initSession());
-el("btnSaveProfile").addEventListener("click", () => saveProfile());
-el("btnTrends").addEventListener("click", () => runTrends());
+el("btnAccount").addEventListener("click", () => openAccountModal());
+el("accountClose").addEventListener("click", () => closeAccountModal());
+el("accountModal").addEventListener("click", (e) => {
+  if (e.target === el("accountModal")) closeAccountModal();
+});
+el("accountSave").addEventListener("click", async () => {
+  accountProfile = {
+    account_id: el("accountId").value.trim(),
+    audience: el("accountAudience").value.trim(),
+    vibe: el("accountVibe").value.trim(),
+    humor_style: el("accountHumor").value.trim(),
+  };
+  saveAccountProfile();
+  renderAccountSummary();
+  if (projectId) {
+    await saveProfile();
+  }
+  closeAccountModal();
+  setStatus("Account profile saved.", "ok");
+});
 
 el("btnTranslate").addEventListener("click", async () => {
   if (!projectId) await initSession();
@@ -252,8 +353,8 @@ el("btnTranslate").addEventListener("click", async () => {
       original_text: el("txSource").value,
       target_language: el("txLang").value,
       platform: el("txPlat").value.trim() || platformForTab("1"),
-      vibe: el("txVibe").value.trim() || el("vibe").value,
-      humor_style: el("humor").value,
+      vibe: el("txVibe").value.trim() || accountProfile.vibe,
+      humor_style: accountProfile.humor_style,
     }),
   });
   const j = await r.json();
@@ -263,6 +364,20 @@ el("btnTranslate").addEventListener("click", async () => {
   }
   el("txOut").value = j.translated_text || "";
   setStatus("Translation ready (saved on context_plan if session active).", "ok");
+});
+el("txUseTab1").addEventListener("click", () => {
+  const txt = el("txOut").value.trim();
+  if (!txt) return setStatus("Translate text first.", "err");
+  el("idea1").value = txt;
+  switchTab("1");
+  setStatus("Inserted translation into Tab 1 brief.", "ok");
+});
+el("txUseTab2").addEventListener("click", () => {
+  const txt = el("txOut").value.trim();
+  if (!txt) return setStatus("Translate text first.", "err");
+  el("guide2").value = txt;
+  switchTab("2");
+  setStatus("Inserted translation into Tab 2 guidance.", "ok");
 });
 el("confirm1").addEventListener("click", () => confirmPlatform("1"));
 el("confirm2").addEventListener("click", () => confirmPlatform("2"));
@@ -287,8 +402,8 @@ el("gen1").addEventListener("click", async () => {
       project_id: projectId,
       idea: el("idea1").value,
       platform: platformForTab("1"),
-      audience: el("audience").value,
-      humor_style: el("humor").value,
+      audience: accountProfile.audience,
+      humor_style: accountProfile.humor_style,
       trend_aware: el("trendAware1").checked,
     }),
   });
@@ -325,8 +440,8 @@ el("gen2").addEventListener("click", async () => {
       stylize: el("stylize2").checked,
       guidance: el("guide2").value,
       platform: platformForTab("2"),
-      audience: el("audience").value,
-      humor_style: el("humor").value,
+      audience: accountProfile.audience,
+      humor_style: accountProfile.humor_style,
       trend_aware: el("trendAware2").checked,
     }),
   });
@@ -367,8 +482,8 @@ el("gen3").addEventListener("click", async () => {
       assets: lines,
       duration_sec: Number(el("dur3").value) || 12,
       platform: platformForTab("3"),
-      audience: el("audience").value,
-      humor_style: el("humor").value,
+      audience: accountProfile.audience,
+      humor_style: accountProfile.humor_style,
       trend_aware: el("trendAware3").checked,
     }),
   });
@@ -427,7 +542,11 @@ async function uploadAnchor(file) {
   const r = await fetch(`${API}/upload/anchor`, { method: "POST", body: fd });
   const j = await r.json();
   if (j.error) setStatus(j.error, "err");
-  else setStatus("Anchor saved: " + j.path, "ok");
+  else {
+    anchorUploaded = true;
+    refreshGenerateState();
+    setStatus("Anchor saved: " + j.path, "ok");
+  }
 }
 
 el("upload3").addEventListener("click", async () => {
@@ -447,9 +566,13 @@ el("upload3").addEventListener("click", async () => {
 });
 
 el("assets3").addEventListener("input", refreshChipState);
+el("idea1").addEventListener("input", refreshGenerateState);
 
 setSessionLabel();
+loadAccountProfile();
+renderAccountSummary();
 setupDropzone();
+refreshGenerateState();
 if (!projectId) {
   initSession();
 }
